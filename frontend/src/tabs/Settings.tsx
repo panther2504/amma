@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { put } from '../api/client'
+import { post, put } from '../api/client'
+import { useQueryClient } from '@tanstack/react-query'
+import { clearOutbox } from '../lib/localdb'
 import { useAction, usePerson, usePregnancy } from '../api/hooks'
 import type { Person } from '../api/types'
 import { MenuItem, SecHead } from '../ui/bits'
@@ -59,6 +61,7 @@ export function SettingsTab() {
 
       <SecHead title="Account" />
       <div className="menu">
+        <MenuItem c="c-red" i="trash" label="Reset all" onClick={() => sheet.open(<ResetSheet />)} />
         <MenuItem c="c-peach" i="logout" label="Sign out of this phone" onClick={() => sheet.open(
           <>
             <h3>Sign out?</h3>
@@ -123,5 +126,46 @@ function AlarmCheck({ st, refresh }: { st: AlarmStatus; refresh: () => void }) {
       </p>
       {tip && <p className="small" style={{ marginTop: 8, lineHeight: 1.55, color: 'var(--ink2)', background: 'var(--amber)', borderRadius: 12, padding: '9px 12px' }}>{tip}</p>}
     </div>
+  )
+}
+
+function ResetSheet() {
+  const sheet = useSheet()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const [photos, setPhotos] = useState(false)
+  const [sure, setSure] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const reset = async () => {
+    setBusy(true)
+    try {
+      await clearOutbox()
+      await post('/me/reset', { photos })
+      await qc.invalidateQueries()
+      sheet.close()
+      toast('Everything has been reset')
+    } catch (e) { toast((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <>
+      <h3>Reset all?</h3>
+      <p className="small" style={{ margin: '10px 0', lineHeight: 1.6, color: 'var(--ink2)' }}>
+        This clears, for <b>both phones</b>:
+      </p>
+      <ul className="bullets" style={{ marginTop: -4 }}>
+        <li>All reminders (they go back to the starter list) and every Done tick</li>
+        <li>Weight history</li>
+        <li>Checkups and reports</li>
+      </ul>
+      <p className="small muted" style={{ marginTop: 6, lineHeight: 1.5 }}>Your sign-in, PINs, names, due date and Google Drive connection stay.</p>
+      <label className="check-item" style={{ marginTop: 10 }}>
+        <input type="checkbox" checked={photos} onChange={e => setPhotos(e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--red-ink)' }} />
+        <span className="small">Also delete all <b>memory photos</b> (can't be undone)</span>
+      </label>
+      {!sure
+        ? <button className="btn danger block" style={{ marginTop: 16 }} onClick={() => setSure(true)}>Reset all</button>
+        : <button className="btn danger block" style={{ marginTop: 16 }} disabled={busy} onClick={reset}>{busy ? 'Resetting…' : `Yes, reset${photos ? ' including photos' : ''}`}</button>}
+      <button className="btn ghost block" style={{ marginTop: 10 }} onClick={sheet.close}>Cancel</button>
+    </>
   )
 }

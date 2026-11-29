@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Amma.Api.Controllers;
 
 [Route("api/v1/me")]
-public class MeController(AuditService audit, IFileStorage storage) : ApiControllerBase
+public class MeController(AuditService audit, IFileStorage storage, Amma.Api.Services.GoogleDrive drive) : ApiControllerBase
 {
     [HttpGet]
     public async Task<UserDto> Get(CancellationToken ct)
@@ -184,6 +184,41 @@ public class MeController(AuditService audit, IFileStorage storage) : ApiControl
         return Ok(data);
     }
 
+    /// <summary>
+    /// "Reset all": clears reminders (back to the starter list), ticks, weights, checkups, reports and health logs.
+    /// Keeps the account, PINs, names and pregnancy dates. Memory photos are deleted only when asked.
+    /// </summary>
+    [HttpPost("reset")]
+    public async Task<IActionResult> Reset([FromBody] ResetRequest req, CancellationToken ct)
+    {
+        var id = UserId;
+        foreach (var d in await Db.MedicalDocuments.Where(x => x.UserId == id).ToListAsync(ct))
+            await storage.DeleteAsync(d.StorageKey, ct);
+        await RemoveAll<Domain.Care.Reminder>(id, ct); await RemoveAll<Domain.Care.ReminderLog>(id, ct);
+        await RemoveAll<Domain.Care.Medication>(id, ct); await RemoveAll<Domain.Care.MedicationLog>(id, ct);
+        await RemoveAll<Domain.Care.Appointment>(id, ct); await RemoveAll<Domain.Documents.MedicalDocument>(id, ct);
+        await RemoveAll<Domain.Tracking.WaterLog>(id, ct); await RemoveAll<Domain.Tracking.WeightLog>(id, ct);
+        await RemoveAll<Domain.Tracking.BloodPressureLog>(id, ct); await RemoveAll<Domain.Tracking.BloodSugarLog>(id, ct);
+        await RemoveAll<Domain.Tracking.DailyLog>(id, ct); await RemoveAll<Domain.Tracking.KickSession>(id, ct);
+        await RemoveAll<Domain.Tracking.HospitalBagCheck>(id, ct); await RemoveAll<Notification>(id, ct);
+        if (req.Photos)
+        {
+            var conn = await drive.GetAsync(id, ct);
+            foreach (var m in await Db.MemoryPhotos.Where(x => x.UserId == id).ToListAsync(ct))
+            {
+                if (m.PhotoKey.StartsWith(Amma.Api.Services.GoogleDrive.KeyPrefix))
+                {
+                    if (Amma.Api.Services.GoogleDrive.IsConnected(conn)) await drive.DeleteAsync(conn!, m.PhotoKey[Amma.Api.Services.GoogleDrive.KeyPrefix.Length..], ct);
+                }
+                else await storage.DeleteAsync(m.PhotoKey, ct);
+            }
+            await RemoveAll<Domain.Documents.MemoryPhoto>(id, ct);
+        }
+        audit.Record(id, req.Photos ? "data.reset.with-photos" : "data.reset");
+        await Db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
     /// <summary>Permanently deletes the account and all personal health data.</summary>
     [HttpDelete]
     public async Task<IActionResult> DeleteAccount(CancellationToken ct)
@@ -210,6 +245,8 @@ public class MeController(AuditService audit, IFileStorage storage) : ApiControl
         await Db.SaveChangesAsync(ct);
         return NoContent();
     }
+
+    public record ResetRequest(bool Photos);
 
     private async Task RemoveAll<T>(Guid userId, CancellationToken ct) where T : class, IUserOwned =>
         Db.Set<T>().RemoveRange(await Db.Set<T>().Where(x => x.UserId == userId).ToListAsync(ct));

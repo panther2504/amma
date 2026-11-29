@@ -629,3 +629,46 @@ public class GoogleDriveTests
         Assert.Single(google.Files);
     }
 }
+
+public class ResetTests
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
+
+    [Fact]
+    public async Task Reset_all_clears_data_but_keeps_account_and_photos_unless_asked()
+    {
+        await using var f = new AmmaFactory().WithWebHostBuilder(b =>
+        {
+            b.UseSetting("SignIn:Mode", "pin"); b.UseSetting("SignIn:SharedAccount", "true"); b.UseSetting("SignIn:SetupCode", "our-family-secret");
+            b.UseSetting("Otp:AllowedDestinations:0", "9800000051");
+        });
+        var c = f.CreateClient();
+        var a = await (await c.PostAsJsonAsync("/api/v1/auth/pin/setup", new { destination = "9800000051", setupCode = "our-family-secret", pin = "2468", name = "Priya" })).Content.ReadFromJsonAsync<AuthResponse>(Json);
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", a!.AccessToken);
+        (await c.PutAsJsonAsync("/api/v1/pregnancy", new { lmp = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-150), datingMethod = "lmp" }, Json)).EnsureSuccessStatusCode();
+
+        var water = (await c.GetFromJsonAsync<List<ReminderDto>>("/api/v1/reminders", Json))!.First(r => r.Kind == Amma.Domain.Care.ReminderKind.Water);
+        await c.PutAsJsonAsync($"/api/v1/reminders/{water.Id}", new { kind = "water", title = "Water", times = new[] { "10:00" } }, Json);
+        await c.PostAsJsonAsync($"/api/v1/reminders/{water.Id}/log", new { time = "10:00", status = "done" }, Json);
+        await c.PostAsJsonAsync("/api/v1/health/weights", new { kg = 60 });
+        await c.PostAsJsonAsync("/api/v1/appointments", new { title = "Scan", date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3), time = "10:00" }, Json);
+        var form = new MultipartFormDataContent();
+        var img = new ByteArrayContent([0xFF, 0xD8, 1]); img.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        form.Add(img, "photo", "p.jpg"); form.Add(new StringContent("data:image/jpeg;base64,AA"), "thumbnail");
+        (await c.PostAsync("/api/v1/memories", form)).EnsureSuccessStatusCode();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsJsonAsync("/api/v1/me/reset", new { photos = false })).StatusCode);
+
+        var day = (await c.GetFromJsonAsync<DayDto>("/api/v1/reminders/day", Json))!;
+        Assert.Equal(0, day.Done);
+        Assert.Equal(8, (await c.GetFromJsonAsync<List<ReminderDto>>("/api/v1/reminders", Json))!.First(r => r.Kind == Amma.Domain.Care.ReminderKind.Water).Times.Count); // starter list again
+        Assert.Empty((await c.GetFromJsonAsync<HealthSummaryDto>("/api/v1/health/summary", Json))!.Weights);
+        Assert.Equal("[]", await c.GetStringAsync("/api/v1/appointments"));
+        Assert.Single((await c.GetFromJsonAsync<List<MemoryDto>>("/api/v1/memories", Json))!);
+        (await c.GetAsync("/api/v1/pregnancy")).EnsureSuccessStatusCode();
+        (await f.CreateClient().PostAsJsonAsync("/api/v1/auth/pin/login", new { destination = "9800000051", pin = "2468" })).EnsureSuccessStatusCode();
+
+        await c.PostAsJsonAsync("/api/v1/me/reset", new { photos = true });
+        Assert.Empty((await c.GetFromJsonAsync<List<MemoryDto>>("/api/v1/memories", Json))!);
+    }
+}

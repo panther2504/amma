@@ -86,3 +86,9 @@ let store: Store | null = null
 export const localDb = (): Store => (store ??= new SafeStore())
 
 export const isNative = () => Capacitor.isNativePlatform()
+
+/** Drops changes waiting to sync (used by "Reset all", so old ticks aren't sent again). */
+export async function clearOutbox() {
+  const db = localDb()
+  for (const i of await db.outboxList()) await db.outboxRemove(i.id)
+}

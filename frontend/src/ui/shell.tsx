@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { closeBack, pushBack } from '../lib/back'
 import { Icon } from './Icon'
 import { translate, type Lang, type TKey } from '../lib/i18n'
 import type { User } from '../api/types'
@@ -51,11 +52,19 @@ export const useSheet = () => useContext(SheetCtx)
 export function SheetProvider({ children }: { children: ReactNode }) {
   const [node, setNode] = useState<ReactNode>(null)
   const [on, setOn] = useState(false)
+  // A new key for every opened sheet, so a form never keeps the previous form's values.
+  const [version, setVersion] = useState(0)
   const sheetRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
+  const backId = useRef<number | null>(null)
   const api = useMemo<SheetApi>(() => ({
-    open: n => { setNode(n); setOn(true); requestAnimationFrame(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0 }) },
-    close: () => setOn(false),
+    open: n => {
+      setNode(n); setVersion(v => v + 1); setOn(true)
+      // The phone's back button closes the sheet (not the page behind it).
+      if (backId.current === null) backId.current = pushBack(() => { backId.current = null; setOn(false) })
+      requestAnimationFrame(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0 })
+    },
+    close: () => { if (backId.current !== null) closeBack(backId.current); else setOn(false) },
   }), [])
 
   // Swipe down to close.
@@ -65,17 +74,17 @@ export function SheetProvider({ children }: { children: ReactNode }) {
     let y0: number | null = null, dy = 0
     const start = (e: TouchEvent) => { if ((bodyRef.current?.scrollTop ?? 0) > 0) return; y0 = e.touches[0].clientY; sh.style.transition = 'none' }
     const move = (e: TouchEvent) => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); sh.style.transform = `translateY(${dy}px)` }
-    const end = () => { sh.style.transition = ''; sh.style.transform = ''; if (dy > 110) setOn(false); y0 = null; dy = 0 }
+    const end = () => { sh.style.transition = ''; sh.style.transform = ''; if (dy > 110) api.close(); y0 = null; dy = 0 }
     sh.addEventListener('touchstart', start, { passive: true }); sh.addEventListener('touchmove', move, { passive: true }); sh.addEventListener('touchend', end)
     return () => { sh.removeEventListener('touchstart', start); sh.removeEventListener('touchmove', move); sh.removeEventListener('touchend', end) }
-  }, [])
+  }, [api])
 
   useEffect(() => {
     if (!on) return
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOn(false)
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') api.close() }
     addEventListener('keydown', k)
     return () => removeEventListener('keydown', k)
-  }, [on])
+  }, [on, api])
 
   return (
     <SheetCtx.Provider value={api}>
@@ -83,7 +92,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
       <div className={`backdrop ${on ? 'on' : ''}`} onClick={api.close} />
       <div className={`sheet ${on ? 'on' : ''}`} ref={sheetRef} role="dialog" aria-modal="true" aria-hidden={!on}>
         <div className="grab" />
-        <div id="sheetBody" ref={bodyRef}>{node}</div>
+        <div id="sheetBody" ref={bodyRef}><Fragment key={version}>{node}</Fragment></div>
       </div>
     </SheetCtx.Provider>
   )
@@ -104,30 +113,31 @@ export function PageStack({ pages, children }: { pages: Record<string, PageRende
   const stackRef = useRef(stack)
   stackRef.current = stack
 
-  const popTop = useCallback(() => {
-    const top = stackRef.current.filter(e => e.open).at(-1)
-    if (!top) return
-    setStack(s => s.map(e => (e.id === top.id ? { ...e, open: false } : e)))
-    window.setTimeout(() => setStack(s => s.filter(e => e.id !== top.id)), 480)
-  }, [])
+  const backIds = useRef(new Map<number, number>())
 
-  // Hardware / browser back button closes the top page.
-  useEffect(() => {
-    const onPop = () => popTop()
-    addEventListener('popstate', onPop)
-    return () => removeEventListener('popstate', onPop)
-  }, [popTop])
+  const remove = useCallback((id: number) => {
+    backIds.current.delete(id)
+    setStack(s => s.map(e => (e.id === id ? { ...e, open: false } : e)))
+    window.setTimeout(() => setStack(s => s.filter(e => e.id !== id)), 480)
+  }, [])
 
   const api = useMemo<PagesApi>(() => ({
     open: (key, arg) => {
       const id = ++seq.current
       setStack(s => [...s, { id, key, arg, open: false }])
       requestAnimationFrame(() => requestAnimationFrame(() => setStack(s => s.map(e => (e.id === id ? { ...e, open: true } : e)))))
-      history.pushState({ ammaPage: id }, '')
+      // The phone's back button closes this page.
+      backIds.current.set(id, pushBack(() => remove(id)))
     },
-    close: () => { if (history.state?.ammaPage) history.back(); else popTop() },
+    close: () => {
+      const top = stackRef.current.filter(e => e.open).at(-1)
+      if (!top) return
+      const backId = backIds.current.get(top.id)
+      if (backId !== undefined) closeBack(backId)
+      else remove(top.id)
+    },
     depth: stack.filter(e => e.open).length,
-  }), [popTop, stack])
+  }), [remove, stack])
 
   return (
     <PagesCtx.Provider value={api}>
