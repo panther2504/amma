@@ -36,6 +36,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          # Cache Gradle downloads between builds (fewer downloads, fewer "429 Too Many Requests" from Maven Central).
+          cache: gradle
+          cache-dependency-path: |
+            frontend/android/*.gradle*
+            frontend/android/**/*.gradle*
+            frontend/android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Check settings
         env:
@@ -85,7 +91,8 @@ jobs:
 
       - name: Build APK
         working-directory: frontend/android
-        run: ./gradlew --no-daemon assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../Amma.apk
+        # Retry once if a download is refused by a package server.
+        run: (./gradlew --no-daemon assembleRelease || (sleep 60 && ./gradlew --no-daemon assembleRelease)) && cp app/build/outputs/apk/release/app-release.apk ../Amma.apk
 
       - name: Publish
         env:
