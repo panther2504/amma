@@ -33,7 +33,12 @@ interface AmmaAlarmsPlugin {
   openSettings(o: { which: 'exact' | 'fullscreen' | 'battery' | 'notifications' | 'app' }): Promise<void>
   setAlarmVolume(o: { percent: number }): Promise<void>
   test(o: { seconds: number }): Promise<void>
+  getSound(): Promise<SoundSettings>
+  setSound(o: Partial<Omit<SoundSettings, 'quietNow'>>): Promise<SoundSettings>
 }
+
+/** Per-phone sound settings. Times are minutes after midnight. */
+export interface SoundSettings { ringSeconds: number; quietUntil: number; dailyEnabled: boolean; dailyStart: number; dailyEnd: number; quietNow: boolean }
 const AmmaAlarms = registerPlugin<AmmaAlarmsPlugin>('AmmaAlarms')
 
 /** One alarm per minute: reminders due at the same time ring together. */
@@ -168,4 +173,23 @@ export function alarmProblems(s: AlarmStatus | null) {
   if (!s.batteryUnrestricted) p.push({ key: 'b', text: 'Battery saving can delay reminders. Set Amma to "Unrestricted".', fix: 'Fix', act: () => openAlarmSettings('battery') })
   if (s.alarmVolumeMax > 0 && s.alarmVolume === 0) p.push({ key: 'v', text: 'Your alarm volume is 0, so reminders would be silent.', fix: 'Set to 70%', act: () => setAlarmVolume(70) })
   return p
+}
+
+export const getSound = async (): Promise<SoundSettings | null> => {
+  if (!isNative()) return null
+  try { return await AmmaAlarms.getSound() } catch { return null }
+}
+export const setSound = (o: Partial<Omit<SoundSettings, 'quietNow'>>) => (isNative() ? AmmaAlarms.setSound(o) : Promise.resolve(null))
+
+export const minutesToTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+export const timeToMinutes = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m }
+
+/** When the current quiet period ends (ms), or null if not quiet. */
+export function quietEndsAt(s: SoundSettings | null): number | null {
+  if (!s?.quietNow) return null
+  if (s.quietUntil > Date.now()) return s.quietUntil
+  const now = new Date(), end = new Date(now)
+  end.setHours(Math.floor(s.dailyEnd / 60), s.dailyEnd % 60, 0, 0)
+  if (end.getTime() <= now.getTime()) end.setDate(end.getDate() + 1)
+  return end.getTime()
 }

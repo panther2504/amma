@@ -20,6 +20,8 @@ public final class AlarmNotifications {
     /** Silent channel: the alarm sound is played by AlarmService on the ALARM volume, so it works in silent mode. */
     public static final String ALARM_CHANNEL = "amma-alarm-v2";
     public static final String INFO_CHANNEL = "amma-info-v2";
+    /** Used during quiet time: shows the reminder with no sound or vibration. */
+    public static final String QUIET_CHANNEL = "amma-quiet-v1";
 
     private AlarmNotifications() {}
 
@@ -36,6 +38,11 @@ public final class AlarmNotifications {
         nm.createNotificationChannel(alarm);
         NotificationChannel info = new NotificationChannel(INFO_CHANNEL, "Amma notices", NotificationManager.IMPORTANCE_DEFAULT);
         nm.createNotificationChannel(info);
+        NotificationChannel quiet = new NotificationChannel(QUIET_CHANNEL, "Reminders during quiet time", NotificationManager.IMPORTANCE_LOW);
+        quiet.setDescription("Reminders that arrive while quiet time is on: shown silently");
+        quiet.setSound(null, null);
+        quiet.enableVibration(false);
+        nm.createNotificationChannel(quiet);
     }
 
     static PendingIntent action(Context c, String action, String json, int id) {
@@ -93,6 +100,29 @@ public final class AlarmNotifications {
 
     static void notifySafe(Context c, int id, Notification n) {
         try { NotificationManagerCompat.from(c).notify(id, n); } catch (SecurityException ignored) { /* notifications not allowed */ }
+    }
+
+    /** During quiet time: the reminder appears in the notification bar silently, with its Done / Snooze buttons. */
+    public static void postSilent(Context c, String json) {
+        try {
+            ensureChannels(c);
+            JSONObject a = new JSONObject(json);
+            int id = a.optInt("id");
+            NotificationCompat.Builder b = new NotificationCompat.Builder(c, QUIET_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_amma).setColor(0xFFC2497A)
+                .setContentTitle("🌙 " + a.optString("title", "Amma reminder"))
+                .setContentText(a.optString("body", ""))
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(a.optString("body", "") + "\n(Quiet time — no sound on this phone)"))
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setSilent(true)
+                .setContentIntent(openApp(c)).setAutoCancel(true)
+                .setWhen(a.optLong("at", System.currentTimeMillis())).setShowWhen(true);
+            if (hasItems(a)) {
+                b.addAction(0, "✓ Done", action(c, AlarmService.ACTION_DONE, json, id));
+                b.addAction(0, "Snooze 10 min", action(c, AlarmService.ACTION_SNOOZE, json, id));
+            }
+            notifySafe(c, id, b.build());
+        } catch (Exception ignored) { }
     }
 
     /** Used only if the ringing service can't start: a normal high-priority notification. */

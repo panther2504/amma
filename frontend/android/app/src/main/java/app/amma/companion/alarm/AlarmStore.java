@@ -33,6 +33,35 @@ public final class AlarmStore {
         } catch (JSONException ignored) { }
     }
 
+    // ---- Sound & quiet time (this phone only) ----
+
+    public static synchronized JSONObject sound(Context c) {
+        try { return new JSONObject(prefs(c).getString("sound", "{}")); } catch (JSONException e) { return new JSONObject(); }
+    }
+
+    public static synchronized void saveSound(Context c, JSONObject s) {
+        prefs(c).edit().putString("sound", s.toString()).apply();
+    }
+
+    /** How long an alarm rings, in milliseconds (default 45 s). */
+    public static long ringMillis(Context c) {
+        int s = sound(c).optInt("ringSeconds", 45);
+        return Math.max(10, Math.min(120, s)) * 1000L;
+    }
+
+    /** True while "Quiet now" is on or inside the daily quiet hours. */
+    public static boolean isQuietNow(Context c) {
+        JSONObject s = sound(c);
+        long now = System.currentTimeMillis();
+        if (s.optLong("quietUntil", 0) > now) return true;
+        if (!s.optBoolean("dailyEnabled", false)) return false;
+        int start = s.optInt("dailyStart", 22 * 60), end = s.optInt("dailyEnd", 6 * 60 + 30);
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        int m = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE);
+        if (start == end) return false;
+        return start < end ? (m >= start && m < end) : (m >= start || m < end); // overnight window
+    }
+
     /** Returns and clears the actions recorded by the native alarm screen / notification buttons. */
     public static synchronized JSONArray takeActions(Context c) {
         JSONArray a;

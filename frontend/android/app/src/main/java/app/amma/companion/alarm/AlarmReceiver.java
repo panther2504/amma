@@ -14,10 +14,15 @@ public class AlarmReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent intent) {
         String json = intent.getStringExtra("alarm");
         if (json == null) return;
-        boolean quiet = false;
-        try { quiet = new JSONObject(json).optBoolean("quiet"); } catch (Exception ignored) { }
-        if (quiet) {
+        boolean notice = false, force = false;
+        try { JSONObject a = new JSONObject(json); notice = a.optBoolean("quiet"); force = a.optBoolean("force"); } catch (Exception ignored) { }
+        if (notice) {
             AlarmNotifications.postQuiet(c, json);
+            return;
+        }
+        if (!force && AlarmStore.isQuietNow(c)) {
+            // Quiet time on this phone: show silently; the other phone still rings.
+            AlarmNotifications.postSilent(c, json);
             return;
         }
         Intent s = new Intent(c, AlarmService.class).setAction(AlarmService.ACTION_FIRE).putExtra("alarm", json);

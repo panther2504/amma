@@ -32,7 +32,6 @@ public class AlarmService extends Service {
     public static final String ACTION_STOP = "app.amma.alarm.STOP";
     /** Broadcast so an open alarm screen closes when the alarm is handled elsewhere. */
     public static final String ACTION_HANDLED = "app.amma.alarm.HANDLED";
-    private static final long RING_MS = 45_000;
     private static final long SNOOZE_MS = 10 * 60_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -115,7 +114,7 @@ public class AlarmService extends Service {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "amma:alarm");
-                wakeLock.acquire(RING_MS + 5_000);
+                wakeLock.acquire(AlarmStore.ringMillis(this) + 5_000);
             }
         } catch (Exception ignored) { }
         try {
@@ -143,10 +142,10 @@ public class AlarmService extends Service {
                 }
             }
         } catch (Exception ignored) { }
-        handler.postDelayed(timeout, RING_MS);
+        handler.postDelayed(timeout, AlarmStore.ringMillis(this));
     }
 
-    /** After 45 s the sound stops; the reminder stays in the notification shade with its buttons. */
+    /** After the ring time (45 s by default) the sound stops; the reminder stays in the notification shade with its buttons. */
     private void ringTimeout() {
         if (ringing == null) return;
         JSONObject a = ringing;

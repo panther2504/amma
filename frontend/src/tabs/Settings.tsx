@@ -8,7 +8,8 @@ import { MenuItem, SecHead } from '../ui/bits'
 import { useApp, usePages, useSheet, useToast } from '../ui/shell'
 import { AppVersionSection, PinSection } from '../pages/Account'
 import { useDrive } from '../pages/Drive'
-import { alarmProblems, alarmStatus, openAlarmSettings, setAlarmVolume, testAlarm, type AlarmStatus } from '../lib/reminders'
+import { alarmProblems, alarmStatus, getSound, minutesToTime, openAlarmSettings, quietEndsAt, setAlarmVolume, setSound, testAlarm, timeToMinutes, type AlarmStatus, type SoundSettings } from '../lib/reminders'
+import { Choice, Switch } from '../ui/bits'
 import { fmt } from '../lib/util'
 
 export function SettingsTab() {
@@ -44,6 +45,7 @@ export function SettingsTab() {
         <MenuItem c="c-sky" i="bell" label="Edit reminders & times" onClick={() => open('reminders')} />
         <MenuItem c="c-lav" i="spark" label="Test alarm (rings in 10 seconds)" onClick={async () => toast((await testAlarm(10)) ? '🔔 Lock your phone now — the alarm rings in 10 seconds' : 'Test alarms work in the Android app')} />
       </div>
+      <QuietTime />
       {st && <AlarmCheck st={st} refresh={() => setTimeout(() => alarmStatus().then(setSt), 800)} />}
 
       <SecHead title="Photos" />
@@ -166,6 +168,63 @@ function ResetSheet() {
         ? <button className="btn danger block" style={{ marginTop: 16 }} onClick={() => setSure(true)}>Reset all</button>
         : <button className="btn danger block" style={{ marginTop: 16 }} disabled={busy} onClick={reset}>{busy ? 'Resetting…' : `Yes, reset${photos ? ' including photos' : ''}`}</button>}
       <button className="btn ghost block" style={{ marginTop: 10 }} onClick={sheet.close}>Cancel</button>
+    </>
+  )
+}
+
+const fmtTime = (ms: number) => new Date(ms).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+
+/** Ring length and quiet time — saved on THIS phone only. */
+function QuietTime() {
+  const toast = useToast()
+  const [s, setS] = useState<SoundSettings | null>(null)
+  useEffect(() => { getSound().then(setS) }, [])
+  if (!s) return null
+  const save = async (o: Partial<Omit<SoundSettings, 'quietNow'>>, msg?: string) => {
+    const next = await setSound(o)
+    if (next) setS(next)
+    if (msg) toast(msg)
+  }
+  const ends = quietEndsAt(s)
+  const quietFor = (hours: number) => save({ quietUntil: Date.now() + hours * 3600_000 }, `🌙 Quiet for ${hours} hour${hours > 1 ? 's' : ''}`)
+  const untilMorning = () => {
+    const d = new Date(); d.setHours(Math.floor(s.dailyEnd / 60), s.dailyEnd % 60, 0, 0)
+    if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1)
+    return save({ quietUntil: d.getTime() }, `🌙 Quiet until ${fmtTime(d.getTime())}`)
+  }
+  return (
+    <>
+      <SecHead title="Sound & quiet time" />
+      <div className="card">
+        <b style={{ fontSize: 14.5 }}>{ends ? `🌙 Quiet until ${fmtTime(ends)}` : '🔔 Alarms ring on this phone'}</b>
+        <p className="small muted" style={{ marginTop: 4, lineHeight: 1.5 }}>During quiet time reminders appear silently (no sound or vibration). The other phone still rings, so the other person can take care of it.</p>
+        {s.quietUntil > Date.now()
+          ? <button className="btn block" style={{ marginTop: 12 }} onClick={() => save({ quietUntil: 0 }, '🔔 Alarms are back on')}>Turn quiet off now</button>
+          : (
+            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+              <button className="btn sm ghost" onClick={() => quietFor(1)}>🌙 1 hour</button>
+              <button className="btn sm ghost" onClick={() => quietFor(2)}>🌙 2 hours</button>
+              <button className="btn sm ghost" onClick={untilMorning}>🌙 Until {minutesToTime(s.dailyEnd)}</button>
+            </div>
+          )}
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0 6px', borderTop: '1px solid var(--line)', marginTop: 14 }}>
+          <span className="small" style={{ fontWeight: 700 }}>Quiet every night</span>
+          <Switch on={s.dailyEnabled} label="Quiet every night" onChange={v => save({ dailyEnabled: v }, v ? `🌙 Quiet every night ${minutesToTime(s.dailyStart)}–${minutesToTime(s.dailyEnd)}` : 'Nightly quiet time off')} />
+        </div>
+        {s.dailyEnabled && (
+          <div className="row2">
+            <div><label className="label" htmlFor="qS">From</label><input className="field" type="time" id="qS" value={minutesToTime(s.dailyStart)} onChange={e => e.target.value && save({ dailyStart: timeToMinutes(e.target.value) })} /></div>
+            <div><label className="label" htmlFor="qE">Until</label><input className="field" type="time" id="qE" value={minutesToTime(s.dailyEnd)} onChange={e => e.target.value && save({ dailyEnd: timeToMinutes(e.target.value) })} /></div>
+          </div>
+        )}
+
+        <div style={{ borderTop: '1px solid var(--line)', marginTop: 14 }}>
+          <span className="label">Alarm rings for</span>
+          <Choice value={String(s.ringSeconds)} onChange={v => save({ ringSeconds: Number(v) }, 'Saved')}
+            options={[['15', '15 s'], ['30', '30 s'], ['45', '45 s'], ['60', '1 min']]} />
+        </div>
+      </div>
     </>
   )
 }

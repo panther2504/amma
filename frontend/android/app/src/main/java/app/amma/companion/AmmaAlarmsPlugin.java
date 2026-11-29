@@ -137,6 +137,37 @@ public class AmmaAlarmsPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Ring length and quiet time for THIS phone: { ringSeconds, quietUntil (ms), dailyEnabled, dailyStart, dailyEnd (minutes) }. */
+    @PluginMethod
+    public void getSound(PluginCall call) {
+        JSONObject s = AlarmStore.sound(getContext());
+        JSObject ret = new JSObject();
+        ret.put("ringSeconds", s.optInt("ringSeconds", 45));
+        ret.put("quietUntil", s.optLong("quietUntil", 0));
+        ret.put("dailyEnabled", s.optBoolean("dailyEnabled", false));
+        ret.put("dailyStart", s.optInt("dailyStart", 22 * 60));
+        ret.put("dailyEnd", s.optInt("dailyEnd", 6 * 60 + 30));
+        ret.put("quietNow", AlarmStore.isQuietNow(getContext()));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void setSound(PluginCall call) {
+        JSONObject s = AlarmStore.sound(getContext());
+        try {
+            if (call.hasOption("ringSeconds")) s.put("ringSeconds", call.getInt("ringSeconds", 45));
+            if (call.hasOption("quietUntil")) s.put("quietUntil", call.getLong("quietUntil", 0L));
+            if (call.hasOption("dailyEnabled")) s.put("dailyEnabled", call.getBoolean("dailyEnabled", false));
+            if (call.hasOption("dailyStart")) s.put("dailyStart", call.getInt("dailyStart", 22 * 60));
+            if (call.hasOption("dailyEnd")) s.put("dailyEnd", call.getInt("dailyEnd", 6 * 60 + 30));
+        } catch (Exception e) {
+            call.reject(e.getMessage());
+            return;
+        }
+        AlarmStore.saveSound(getContext(), s);
+        getSound(call);
+    }
+
     /** A real alarm in N seconds, so you can lock the phone and check it rings. */
     @PluginMethod
     public void test(PluginCall call) {
@@ -147,7 +178,8 @@ public class AmmaAlarmsPlugin extends Plugin {
                 .put("at", System.currentTimeMillis() + seconds * 1000L)
                 .put("title", "💧 Test reminder")
                 .put("body", "This is how Amma reminders ring — on both phones, even when locked or on silent.")
-                .put("items", new JSONArray());
+                .put("items", new JSONArray())
+                .put("force", true);
             AlarmNotifications.ensureChannels(getContext());
             AlarmScheduler.add(getContext(), a);
         } catch (Exception e) {

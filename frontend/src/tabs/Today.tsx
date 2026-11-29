@@ -5,7 +5,7 @@ import type { Day, Occurrence, ReminderStatus } from '../api/types'
 import { Ring, SecHead, Skeleton } from '../ui/bits'
 import { Icon } from '../ui/Icon'
 import { usePages, useToast } from '../ui/shell'
-import { KIND_ICON, alarmProblems, alarmStatus, dismissOccurrence, type AlarmStatus } from '../lib/reminders'
+import { KIND_ICON, alarmProblems, alarmStatus, dismissOccurrence, getSound, quietEndsAt, setSound, type AlarmStatus, type SoundSettings } from '../lib/reminders'
 import { daysUntil, fmt, hhmm, ordinal, parseDate, relDays, t12, vibrate } from '../lib/util'
 
 const KIND_COLOR: Record<string, string> = { water: 'c-sky', meal: 'c-peach', snack: 'c-sage', juice: 'c-amber', tablet: 'c-lav', other: 'c-blush' }
@@ -45,6 +45,31 @@ function Row({ o, now }: { o: Occurrence; now: number }) {
         ? <button className="chk on" style={o.status === 'skipped' ? { background: 'var(--amber)', borderColor: '#EBCB8F', color: 'var(--amber-ink)' } : undefined}
             aria-label="Undo" onClick={() => mark.mutate({ o, status: null })}><Icon name={o.status === 'done' ? 'check' : 'x'} size={15} stroke={3} /></button>
         : <button className="btn sm" style={{ height: 38, padding: '0 14px' }} onClick={() => { vibrate(10); mark.mutate({ o, status: 'done' }) }}>Done</button>}
+    </div>
+  )
+}
+
+/** Shows when this phone is in quiet time, with a one-tap "turn off". */
+function QuietChip() {
+  const [s, setS] = useState<SoundSettings | null>(null)
+  useEffect(() => {
+    const load = () => { getSound().then(setS) }
+    load()
+    const onVis = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVis)
+    const t = setInterval(load, 60_000)
+    return () => { document.removeEventListener('visibilitychange', onVis); clearInterval(t) }
+  }, [])
+  const ends = quietEndsAt(s)
+  if (!s || !ends) return null
+  const manual = s.quietUntil > Date.now()
+  return (
+    <div className="info" style={{ marginBottom: 14 }}>
+      <span style={{ fontSize: 18 }}>🌙</span>
+      <span>
+        Quiet until <b>{new Date(ends).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</b> on this phone — reminders show silently.{' '}
+        {manual && <button style={{ color: 'inherit', fontWeight: 800, textDecoration: 'underline' }} onClick={async () => setS(await setSound({ quietUntil: 0 }))}>Turn off</button>}
+      </span>
     </div>
   )
 }
@@ -106,6 +131,7 @@ export function TodayTab({ go }: { go: (tab: string) => void }) {
         <button className="icon-btn" onClick={() => open('reminders')} aria-label="Edit reminders"><Icon name="edit" size={19} /></button>
       </header>
       <SetupBanner />
+      <QuietChip />
 
       {!d ? <Skeleton h={170} mt={0} /> : (
         <section className="hero">
