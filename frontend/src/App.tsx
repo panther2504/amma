@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { OfflineError, cachedUser, get, hasStoredSession, logout, onOutboxChange, onSignedOut, refreshSession } from './api/client'
+import { OfflineError, cachedUser, cachedUserSync, get, hasStoredSession, logout, onOutboxChange, onSignedOut, refreshSession } from './api/client'
 import { flushOutbox, pendingCount } from './lib/sync'
 import { dismissOccurrence, scheduleAll, takeDoneActions } from './lib/reminders'
 import { checkForUpdate, dueForCheck } from './lib/updates'
@@ -36,16 +36,23 @@ const SEEN_ONBOARDING = 'amma.onboarded'
 
 export default function App() {
   const qc = useQueryClient()
-  const [stage, setStage] = useState<Stage>('splash')
-  const [user, setUser] = useState<User | null>(null)
+  // Signed in before (and set up)? Start straight in the app, no splash.
+  const [instant] = useState(() => { const u = hasStoredSession() ? cachedUserSync() : null; return u?.hasPregnancy ? u : null })
+  const [stage, setStage] = useState<Stage>(instant ? 'app' : 'splash')
+  const [user, setUser] = useState<User | null>(instant)
   useRipple()
 
   const enter = useCallback((u: User) => { setUser(u); setStage(u.hasPregnancy ? 'app' : 'setup') }, [])
 
-  // Boot: show the splash briefly while restoring the session.
+  // Boot. Signed in before? Open the app immediately with the data saved on the phone and refresh the
+  // sign-in in the background (the free server can take up to a minute to wake up). Only first-time
+  // starts wait for the network.
   useEffect(() => {
-    const minDelay = new Promise(r => setTimeout(r, 1600))
-    // Offline (or the server is waking up too slowly): open with the last signed-in user and saved data.
+    if (instant) {
+      refreshSession().then(a => { if (a) setUser(a.user) }, () => { /* offline: keep using saved data */ })
+      return
+    }
+    const minDelay = new Promise(r => setTimeout(r, 600))
     const restore = hasStoredSession()
       ? refreshSession().then(a => a?.user ?? null, async e => (e instanceof OfflineError ? cachedUser() : null))
       : Promise.resolve(null)
@@ -53,7 +60,10 @@ export default function App() {
       if (u) enter(u)
       else setStage(localStorage.getItem(SEEN_ONBOARDING) ? 'login' : 'onboard')
     })
-  }, [enter])
+  }, [enter, instant])
+
+  // Keep the saved copy of the user current (e.g. after setup), so the next start is instant.
+  useEffect(() => { if (user) try { localStorage.setItem('amma.user', JSON.stringify(user)) } catch { /* ignore */ } }, [user])
 
   useEffect(() => onSignedOut(() => { qc.clear(); setUser(null); setStage('login') }), [qc])
 

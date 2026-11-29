@@ -32,11 +32,17 @@ export function setSession(auth: AuthResponse) {
   accessToken = auth.accessToken
   try { localStorage.setItem(REFRESH_KEY, auth.refreshToken) } catch { /* private mode */ }
   localDb().set(USER_KEY, JSON.stringify(auth.user)).catch(() => {})
+  try { localStorage.setItem('amma.user', JSON.stringify(auth.user)) } catch { /* ignore */ }
+}
+
+/** The last signed-in user, read synchronously so the app can open instantly. */
+export function cachedUserSync(): AuthResponse['user'] | null {
+  try { const raw = localStorage.getItem('amma.user'); return raw ? JSON.parse(raw) : null } catch { return null }
 }
 
 export async function clearSession() {
   accessToken = null
-  try { localStorage.removeItem(REFRESH_KEY) } catch { /* ignore */ }
+  try { localStorage.removeItem(REFRESH_KEY); localStorage.removeItem('amma.user') } catch { /* ignore */ }
   await localDb().clear().catch(() => {})
   listeners.forEach(l => l())
 }

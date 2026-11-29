@@ -11,7 +11,7 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0}
-body{font-family:'Plus Jakarta Sans','Noto Sans Tamil',system-ui,-apple-system,sans-serif;color:var(--ink);
+body{font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;color:var(--ink);
   background:radial-gradient(1100px 600px at 8% -10%,#FBDDE8 0%,transparent 60%),radial-gradient(900px 600px at 108% 110%,#E9E1FB 0%,transparent 55%),#F5EDEF;
   overflow:hidden;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
